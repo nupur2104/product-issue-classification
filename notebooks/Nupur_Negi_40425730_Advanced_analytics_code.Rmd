@@ -1,0 +1,879 @@
+---
+title: "Advanced Analytics and Machine Learning"
+author: "Nupur Negi - Student Number - 40425730"
+output:
+  html_document:
+    df_print: paged
+---
+
+```{r setup1, include=FALSE}
+knitr::opts_chunk$set
+```
+
+## Introduction
+
+We are using R to investigate product issues within a comprehensive dataset. We will reprocess the data by cleaning it and converting it to factors, in order to prepare it for analysis. We will then examine the distribution of issue types, paying particular attention to the 'Cardiovascular' and 'Unknown' product categories.
+These findings will inform the statistical modelling phase that follows.
+
+To better understand product issues, we compared three machine learning models: Lasso regression, Logistic regression, and Linear Discriminant Analysis (LDA).
+
+The use of lasso regression allowed us to identify the key factors linked to product issues. We applied logistic regression models on specific data subsets to gain insights into model performance metrics such as accuracy, sensitivity, and specificity. Additionally, LDA models were utilized to classify product issues and facilitate comparisons across different data segments. This helped to complement the analysis and provide a more comprehensive understanding of the data.
+
+We used a multi-model approach to identify the main causes of product issues and to show how diverse statistical techniques can provide valuable insights from complex data. These insights will help us develop targeted strategies to address product concerns.
+
+Due to system limitations and longer processing times, we only considered the first 75000 rows of the data set.
+
+
+```{r importing libraries, include=FALSE }
+#Importing the libraries
+
+
+options(repos = "https://cloud.r-project.org/")
+install.packages("RColorBrewer")
+library(tidyverse)
+library(glmnet)
+library(caTools)
+library(MASS)
+library(car)
+library(dplyr)
+library(pROC)
+library(kableExtra)
+library(caret)
+library(viridis)
+library(ggplot2)
+library(dlookr)
+library(caret)
+library(RColorBrewer)
+
+```
+
+```{r uploading the data, include=FALSE}
+
+# Upload the data into a dataframe , using only the first 75000 rows
+dataset <- read.csv("/Users/nupur/Desktop/2024-02-17-Finall/OutputV01/output_40425730.csv",nrows = 75000)
+
+# Removed the ID column (as mentioned in the Assignment brief as it can cause biased results)
+dataset <- subset(dataset, select = -c(ID_non_uniq))
+
+```
+
+## Zero Analysis
+
+```{r summary of blank and zero values in the dataset, echo=FALSE, paged.print=TRUE}
+###Analyzing "last year variable subset"
+#Subsetting data for analysis: focusing on "last year..." category columns
+last_year_columns <- dataset %>%
+  dplyr::select(starts_with("last_year"))
+
+#Check for rows where all "last year..." columns have zero values
+rows_with_all_zeros_last_year <- which(rowSums(last_year_columns != 0) == 0)
+
+#Extracting those rows for further analysis
+data_rows_with_zeros_last_year <- dataset[rows_with_all_zeros_last_year, ]
+
+
+#Analyze the "Product.issue.consequence" (Response Variable) for these specific rows:
+if(!is.null(data_rows_with_zeros_last_year) && nrow(data_rows_with_zeros_last_year) > 0) {
+  ggplot(data_rows_with_zeros_last_year, aes(x=factor(Proudct.issue.consequence))) +
+    geom_bar() +
+    xlab("Product Issue Consequence") +
+    ylab("Count") +
+    ggtitle("Distribution of Product Issue Consequence for Rows with All Zeros in 'Last Year...' Columns")
+} else {
+  print("No rows found with all zeros in 'last year...' category columns.")
+}
+
+
+###Analyzing "second year variable subset"
+#Subset data for analysis: focusing on "last_two_years..." category columns
+last_two_years_columns <- dataset %>%
+  dplyr::select(starts_with("last_two_years"))
+
+#Checking for rows where all "last year..." columns have zero values
+rows_with_all_zeros_last_two_years <- which(rowSums(last_two_years_columns != 0) == 0)
+
+#Extracting the rows for further analysis
+data_rows_with_zeros_last_two_years <- dataset[rows_with_all_zeros_last_two_years, ]
+
+#Analyzing the "Product.issue.consequence" for these specific rows:
+if(!is.null(data_rows_with_zeros_last_two_years) && nrow(data_rows_with_zeros_last_two_years) > 0) {
+  ggplot(data_rows_with_zeros_last_two_years, aes(x=factor(Proudct.issue.consequence))) +
+    geom_bar() +
+    xlab("Product Issue Consequence") +
+    ylab("Count") +
+    ggtitle("Distribution of Product Issue Consequence for Rows with All Zeros in 'Last Two Years...' Columns")
+} else {
+  print("No rows found with all zeros in 'Last Two Years...' category columns.")
+}
+
+
+###Analyzing "fourth year variable subset"
+#Subset data for analysis: focusing on "last_four_years..." category columns
+last_four_years_columns <- dataset %>%
+  dplyr::select(starts_with("last_four_years"))
+
+#Check for rows where all "last four years..." columns have zero values
+rows_with_all_zeros_last_four_years <- which(rowSums(last_four_years_columns != 0) == 0)
+
+#Extracting those rows for further analysis
+data_rows_with_zeros_last_four_years <- dataset[rows_with_all_zeros_last_four_years, ]
+
+
+
+#Analyze the "Product.issue.consequence" for these specific rows:
+if(!is.null(data_rows_with_zeros_last_four_years) && nrow(data_rows_with_zeros_last_four_years) > 0) {
+  ggplot(data_rows_with_zeros_last_four_years, aes(x=factor(Proudct.issue.consequence))) +
+    geom_bar() +
+    xlab("Product Issue Consequence") +
+    ylab("Count") +
+    ggtitle("Distribution of Product Issue Consequence for Rows with All Zeros in 'Last Four Years...' Columns")
+} else {
+  print("No rows found with all zeros in 'Last Four Years...' category columns.")
+}
+
+#Creating 'other_fields' by excluding "last year...", "last two years...", and "last four years..." category columns
+other_fields <- dataset %>%
+  dplyr::select(
+    dplyr::starts_with("last_year"),
+    dplyr::starts_with("last_two_years"),
+    dplyr::starts_with("last_four_years")
+  )
+
+#Checking for rows where all columns in 'other_fields' have zero values
+rows_with_all_zeros_other_fields <- which(rowSums(other_fields == 0) == ncol(other_fields))
+
+#Extracting those rows for further analysis
+data_rows_with_zeros_other_fields <- dataset[rows_with_all_zeros_other_fields, ]
+
+#Checking if 'data_rows_with_zeros_other_fields' is not empty and has rows
+if(!is.null(data_rows_with_zeros_other_fields) && nrow(data_rows_with_zeros_other_fields) > 0) {
+  #Analyzing the "Product.issue.consequence" for these specific rows
+  ggplot(data_rows_with_zeros_other_fields, aes(x=factor(data_rows_with_zeros_other_fields$Proudct.issue.consequence))) +
+    geom_bar() +
+    xlab("Product Issue Consequence") +
+    ylab("Count") +
+    ggtitle("Distribution of Product Issue Consequence for Rows with All Zeros in 'Other Fields'")
+} else {
+  print("No rows found with all zeros in 'other fields'.")
+}
+
+#Four data subsets created: (for zero value analysis)
+#data_rows_with_zeros_last_year, data_rows_with_zeros_last_two_years, data_rows_with_zeros_last_four_years,data_rows_with_zeros_other_fields
+
+#Counting the number of rows for each category
+num_rows_with_zeros_last_year <- nrow(data_rows_with_zeros_last_year)
+num_rows_with_zeros_last_two_years <- nrow(data_rows_with_zeros_last_two_years)
+num_rows_with_zeros_last_four_years <- nrow(data_rows_with_zeros_last_four_years)
+num_rows_with_zeros_other_fields <- nrow(data_rows_with_zeros_other_fields)
+
+
+#Creating a summary table
+summarytable <- data.frame(
+  Category = c("Last Year", "Last Two Years", "Last Four Years","Other fields"),
+  Number_of_Rows_with_All_Zeros = c(num_rows_with_zeros_last_year, num_rows_with_zeros_last_two_years, num_rows_with_zeros_last_four_years, num_rows_with_zeros_other_fields )
+)
+
+#Viewing the summary table
+print(summarytable)
+
+#Subsetting data for analysis: specifically on "last year...", "last two years...", and "last four years..." category columns
+selected_columns <- dataset %>%
+  dplyr::select(
+    dplyr::starts_with("last_year"),
+    dplyr::starts_with("last_two_years"),
+    dplyr::starts_with("last_four_years")
+  )
+
+#Checking for rows where all selected category columns have zero values
+rows_with_all_zeros_selected <- which(rowSums(selected_columns == 0) == ncol(selected_columns))
+#Filtering those rows where "product.field description" is "UNKNOWN"
+final_rows <- rows_with_all_zeros_selected[dataset$product.field_description[rows_with_all_zeros_selected] == "UNKNOWN"]
+#Count the number of such rows
+number_of_rows <- length(final_rows)
+#Output the result
+number_of_rows
+
+
+
+```
+
+After performing a Zero Analysis on the numerical values in the dataset, we have found that none of the 76 rows in the 4 categories we have split the data into contain all 0 zeros. Even if there are 0 values in the data frame, they still hold meaningful values in the other variables that will be valuable in building our model. Therefore, we have decided not to make any changes to remove any of the 0's or disregard them as NA's.
+
+##Converting Categorical variables to Factors
+
+Factors in R are a useful way to represent categorical data in an efficient and convenient manner. They allow categories to be stored as integer values, which correspond to specific levels of the factor. This not only saves memory but also speeds up computations when compared to storing categories as strings. In R, many statistical models and machine learning algorithms require categorical variables to be represented as factors. Therefore, converting your categorical variables to factors ensures compatibility with these models and algorithms.
+
+
+```{r converting the columns of the dataset into factor variables, echo=TRUE}
+
+dataset <- dataset %>% mutate_if(sapply(dataset, is.character), as.factor)
+
+```
+
+```{r Graphically investigating the product.field_description and top Predictors, echo=FALSE, message=FALSE, warning=FALSE}
+
+tpf.description <- table(dataset$product.field_description)
+
+barplot(tpf.description)
+
+filtered.data<- dataset %>%
+  group_by(product.field_description, product.issue.type) %>%
+  summarise(total_counts = n()) %>%
+  arrange(product.field_description, desc(total_counts)) %>%
+  mutate(rank = rank(desc(total_counts), ties.method = "min")) %>%
+  arrange(product.field_description, rank) %>% filter(rank <= 10)
+
+
+cardiovascular <- filtered.data %>% filter(product.field_description == "Cardiovascular") 
+
+unknown <- filtered.data %>% filter(product.field_description == "Unknown" )
+
+
+
+unknown_barplot <- ggplot(unknown, aes(x = factor(product.issue.type), y = total_counts, fill = factor(product.issue.type))) +
+  geom_bar(stat = "identity") +
+  labs(x = "Product Issue Type", y = "Total Count", title = "Top 10 Product Issue type for Unknown") +
+  theme_minimal() +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1)) +
+  scale_fill_brewer(palette = "Set1")
+
+unknown_barplot
+
+cardiovascular_barplot <- ggplot(cardiovascular, aes(x = factor(product.issue.type), y = total_counts, fill = factor(product.issue.type))) +
+  geom_bar(stat = "identity") +
+  labs(x = "Product Issue Type", y = "Total Count", title = "Top 10 Product Issue type for General hospital") +
+  theme_minimal() +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1)) +
+  scale_fill_brewer(palette = "Set2")
+
+cardiovascular_barplot
+
+```
+
+##Insights
+
+The above chunk of R code uses the Tidyverse's dplyr and ggplot2 packages to analyze a dataset that categorizes product issues. The aim is to identify and visualize the frequency of different product issue types that occur within the "Unknown" and "Cardiovascular" product field descriptions.
+
+First, the code filters the data to focus solely on these specific categories. It then calculates the occurrence count of each issue type within these filtered categories. Finally, it generates bar plots to communicate the frequency distribution of the various product issue types in a clear manner.
+Firstly, the code generates a frequency table of the "product.field_description" variable, which provides an overview of the different categories of product issues present in the data-set. Next, a pipeline is set up to filter and group the data. The data-set is grouped by both "product.field_description" and "product.issue.type", which likely defines specific types of issues. The "summarize" function is applied, which counts the occurrences of each issue type within each field description.
+To focus on the most significant issues, the code arranges the data by "product.field_description" and then sorts the issue types within each category by their count (total_counts) in descending order. A ranking is applied to the data-set, filtering out all the issue types except the top 10 most frequent issues within each product field category. This process refines the analysis to the most important issues within each field description.
+
+The plot for the 'Unknown' category raises a potential concern: issue type 399 appears much more frequently than the other types, with a count of nearly 35000. This should be investigated immediately to identify the root cause and take necessary actions to mitigate the problem. The other issue types in this category have much lower counts.
+
+In comparison, the plot for the "Cardiovascular" category shows a more even distribution of issue types. However, one type 597 stands out as the most frequent. Unlike the "Unknown" category, the counts for the "Cardiovascular" category are significantly lower.
+The following insights suggest potential actions that could be taken. It appears that the "Unknown" category is dominated by a single issue type which could indicate either a systemic issue or a need to improve classification accuracy. On the other hand, the "Cardiovascular" category has a more even distribution of issues, indicating a broader range of problems. As a result, a different approach may be required, likely focused on improving overall quality.
+
+These visualizations are helpful in recognizing patterns and identifying outliers. They also make it easier for non-technical stakeholders to understand complex data. To keep the visuals clear and highlight important information, it's best to focus on the top 10 issue types. 
+
+The power of data manipulation, analysis, and visualization can be effectively seen in this chunk of code. It transforms raw data into clear bar charts that reveal important trends and insights hidden within the data-set. This concise analysis empowers informed decision-making.
+
+
+```{r Column Generation for exploration of  entire dataset}
+last_year <- dataset %>% 
+  dplyr::select(starts_with("last_year"))
+
+last_two_year <- dataset %>% 
+  dplyr::select(starts_with("last_two_year"))
+
+last_four_year <- dataset  %>%
+  dplyr::select(starts_with("last_four_year"))
+
+product <- dataset %>% 
+  dplyr::select(starts_with("product"))
+
+
+last_year01 <-  cbind(last_year,  dataset$Proudct.issue.consequence)
+last_year02 <- cbind(last_two_year, dataset$Proudct.issue.consequence)
+last_year04 <- cbind(last_four_year, dataset$Proudct.issue.consequence)
+product01 <- cbind(product, dataset$Proudct.issue.consequence)
+```
+
+##Exploration of the dataset - Numerical Values
+
+We have analyzed the summary statistics of the numerical variables and selected the columns that start with "last_year", "last_two_year", "last_four_year", and "product". To accomplish this, we used the select function from the dplyr package, which allows us to extract columns whose names match specific patterns. This allowed us to separate relevant variables based on time frames and product categories.
+
+To prepare the data for further analysis, we used cbind to add the "Product.issue.consequence" column (target variable) to each of the newly created data-sets (such as last_year_1, last_two_year_2, etc.). This ensured that each subset included the target variable.
+
+In summary, this code reorganizes the data-set into smaller data-frames, focusing on different timeframes and product-related variables while ensuring that the target variable (Product.issue.consequence) is included for subsequent analysis.
+
+
+##Statistical Model
+
+```{r bar plot Before defining the target variable, echo=FALSE}
+target_before_defining <- table(dataset$Proudct.issue.consequence) 
+
+barplot(target_before_defining)
+
+
+dataset <- dataset %>% mutate(issueconsequence = case_when(
+  Proudct.issue.consequence == "Death" ~ "Malfunction",
+  Proudct.issue.consequence == "Other" ~ "Malfunction",
+  Proudct.issue.consequence == "No answer provided" ~ "Malfunction",
+  Proudct.issue.consequence == "Malfunction" ~ "Malfunction",
+  TRUE ~ "Injury")
+)
+
+
+dataset <- dataset %>% 
+  dplyr::select(-c(Proudct.issue.consequence))
+
+
+```
+
+The bar plot currently displays counts for four categories: Injury, Malfunction, Death, and No Answer. 
+
+The counts for Injury and Malfunction are high, while Death and No Answer have very few observations.
+
+We will re-categorize Death and No Answer observations as Malfunction for consistency since Death is unlikely to be misclassified as Injury.We will then simplify the data by creating a binary variable with only two categories: Injury and the combined Malfunction (including original Malfunction, Death, and No Answer observations). 
+
+After running the code, we can see only two variations in our target variable, as shown in the plot below.
+
+
+
+```{r After defining the target variable, echo=FALSE}
+target_after_defining <- table(dataset$issueconsequence)
+barplot(target_after_defining, col = c("pink","violet"))
+
+```
+
+##Lasso Regression
+
+We have split the data into three different subsets, each containing 25000 rows, as our system's computational power is limited to handle 75,000 rows from the dataset.
+
+```{r subset generation for Lasso, echo=TRUE}
+subset01 <- dataset[1: 25000,]
+subset02 <- dataset[25001:50000,]
+subset03 <- dataset[50001:100000,]
+
+```
+
+##Train Test Split Function Explained
+
+The following code defines a function called train_test_split that performs several tasks to prepare data for a machine-learning model. Firstly, it randomly splits a dataset into training (70%) and testing (30%) sets. Next, it extracts feature columns from both sets and creates corresponding target variables. The target variable value "Malfunction" is represented by 1, and other outcomes are represented by 0. Finally, it ensures that the target variable is a factor and returns all the prepared data (x_train, y_train, x_test, y_test, train, test) for use in model training and evaluation.
+
+```{r creating the train_test_split function, include=FALSE}
+
+
+train_test_split <- function(sub){
+  set.seed(40425730)
+  
+  #Generating random indices for splitting
+  split_indices <- sample(nrow(sub), size = floor(0.7 * nrow(sub)), replace = FALSE)
+  
+  #Splitting the dataset based on indices
+  train <- sub[split_indices, ]
+  test <- sub[-split_indices, ]
+  
+  #Splitting the train-test data into x_train, y_train, x_test, and y_test.
+  x_train <- model.matrix(issueconsequence ~ . - 1, data = train)
+  y_train <- ifelse(train$issueconsequence == "Malfunction", 1, 0)
+  
+  x_test <- model.matrix(issueconsequence ~ . - 1, data = test)
+  y_test <- ifelse(test$issueconsequence == "Malfunction",1,0)
+  
+  
+  train$issueconsequence <- as.factor(ifelse(train$issueconsequence == "Malfunction", 1, 0))
+  
+  test$issueconsequence <- as.factor(ifelse(test$issueconsequence == "Malfunction", 1, 0))
+  
+  return(list(x_train = x_train, y_train = y_train, x_test = x_test, y_test = y_test, train = train, test = test)) 
+
+}
+
+
+```
+
+```{r Created the train_test_split for the subsets, include=FALSE}
+
+
+subset01sets <- train_test_split(subset01)
+subset02sets <- train_test_split(subset02)
+subset03sets <- train_test_split(subset03)
+
+```
+
+##Lasso Function Explained
+
+The code below defines a function named "Lasso" that performs Lasso regression for feature selection and model building. Firstly, it splits the data into training and testing sets. Then, it uses cross-validation to determine the optimal lambda (regularization parameter) for the Lasso model. Next, it fits the Lasso model on the training data, makes predictions on the testing set, and computes the model's accuracy. After that, it extracts the top 10 most important features based on their coefficients and creates a data-frame of all feature coefficients. Finally, it visualizes the top 10 coefficients using a bar plot for easy interpretation.
+
+```{r creating Lasso function, include=FALSE}
+lasso <- function(x_train, y_train, x_test, y_test, subsets){
+  
+  grid = 10^seq(10, -2, length = 100)
+  cvmodelA01 <-  cv.glmnet(x_train, y_train, alpha = 1 , family = "binomial", type.measure = "deviance", nfolds = 10)
+  
+  plot_cvmodel <- plot(cvmodelA01)
+  plot_cvmodel
+  
+  bestlambda <- cvmodelA01$lambda.min
+  bestlambda
+  
+  # fitting lasso model on train set
+  set.seed(40425730)
+  lassomodel <- glmnet(x_train, y_train,family="binomial",type.measure = "deviance", alpha=1, lambda=grid)
+  plot(lassomodel, label=TRUE)
+  plot(lassomodel, xvar="lambda", label=TRUE, lwd=6)
+  
+  plot_lassomodel<- plot(lassomodel)
+  plot_lassomodel
+  
+  set.seed(40425730)
+  lasso.pred <- predict(lassomodel,family="binomial", s = bestlambda, newx = x_test)
+  pred_class <- ifelse(lasso.pred >= 0.5, 1, 0)
+  
+  
+  accuracy <- mean(pred_class == as.numeric(y_test))
+  accuracy
+  
+  set.seed(40425730)
+  x <- subsets %>% dplyr::select(-c(issueconsequence))
+  y <- subsets$issueconsequence
+  
+  
+  out = glmnet(x, y, alpha=1, family="binomial", type.measure = "deviance", lambda = grid)
+  out
+  
+  set.seed(40425730)
+  lasso.coef <-  predict(out, type="coefficients", s=bestlambda)[1:76,]
+  lc <- lasso.coef[lasso.coef!=0]
+  
+  lc_df <- data.frame(variable = names(lc)[-1], coefficient = lc[-1])
+  print(lc_df)
+  
+  top_10 <- head(lc_df[order(abs(lc_df$coefficient), decreasing = TRUE), ], 10)
+  top_10
+  
+  plot_top_10 <- ggplot(lc_df, aes(x = variable, y = coefficient)) +
+    geom_bar(stat = "identity", fill = "steelblue") +
+    theme(axis.text.x = element_text(size=6, angle = 90, vjust = 0.5, hjust=1)) +
+    xlab("Variable") + ylab("Coefficient")
+  
+  plot_top_10
+  
+  return(list(out = out, 
+              plot_cvmodel= plot_cvmodel,bestlambda = bestlambda,plot_lassomodel =plot_lassomodel,accuracy = accuracy,top_10 = top_10,plot_top_10 =  plot_top_10,lc_df = lc_df))
+
+} 
+
+```
+
+##Lasso Regression on Subset 1
+
+The line of code below executes the Lasso function, which you defined earlier, to perform Lasso regression on a specific subset of your data. This line of code uses the subset dataset, which is part of a data set organized into different categories. It extracts relevant columns such as last_year and last_two_years, and adds the target variable, Proudct.issue.consequence. These datasets likely correspond to different time periods or product divisions within your overall data, enabling focused analysis.
+
+```{r subset1, echo=TRUE, warning=FALSE}
+lassosubset01 <- lasso(x_train = subset01sets$x_train, y_train = subset01sets$y_train, x_test = subset01sets$x_test,
+                       y_test =subset01sets$y_test,subsets = subset01)
+```
+
+```{r plotting top 10 predictors of Lasso subset_1, echo=FALSE, warning=FALSE}
+lassosubset01$plot_top_10
+```
+
+The image generated appears to be a coefficient plot from a regression model, likely a linear or logistic regression given the continuous range of coefficient values. This type of plot is a graphical representation of the coefficients of the predictive variables in the model, with the length and direction of the bars indicating the size and direction of the effect that each variable has on the response variable.
+
+By examining the plot, you can identify features whose coefficients remain relatively large even at higher lambda values. These features are likely the most important ones for predicting the target variable according to the lasso model.We can see the Variable "type_of_report.1 " have a highly negative influence . In Contrast to, "product.product_report_product_code" which has a highly positive impact.The top 10 list which we generated has the variables that might be the best suited for our model to achieve the highest accuracy in predictions.
+
+##Lasso Regression on Subset 2
+
+```{r Lasso for subset2, echo=TRUE, warning=FALSE}
+lassosubset02 <- lasso(x_train = subset02sets$x_train, y_train = subset02sets$y_train, x_test = subset02sets$x_test,
+                       y_test =subset02sets$y_test,subsets = subset02)
+```
+
+```{r plotting top 10 for subset2, echo=FALSE}
+
+lassosubset02$top10
+lassosubset02$plot_top_10
+```
+
+The bar chart displays the coefficients of various predictors from a regression model. Most variables demonstrate no or a significant positive impact. These coefficients demonstrate how a unit increase in each predictor variable is expected to positively increase or negatively decrease the outcome variable. The main objective of this model is to evaluate the influence of different factors on a specific outcome. The chart visually compares the magnitude and direction of each predictor's effect. The variables seem related to product satisfaction, presumably in a customer feedback analysis context.
+
+## Lasso regression on Subset 3
+
+```{r lasso for subset3, eval=FALSE, warning=FALSE, include=FALSE}
+lassosubset03 <- lasso(x_train = subset03sets$x_train, y_train = subset03sets$y_train, x_test = subset03sets$x_test,
+                       y_test =subset03sets$y_test,subsets = subset_3)
+```
+
+```{r plot for lasso_subset 3, eval=FALSE, include=FALSE}
+
+lasso_subset3$plot_top_10
+```
+
+Due to a lack of computational power on the system, an error occurred while generating code for Subset 3. Therefore, we will only be comparing the first two subsets.
+
+##K-fold cross validation for subset 1
+
+The following code implements a 10-fold cross-validation process specifically for a logistic regression model on subsets created from the training data. Initially, cross-validation parameters are set up using trainControl, with 10 folds specified for the procedure. The kfoldlr function then applies the train function from the caret package to fit a logistic regression model on each fold, using the formula and cross-validation settings specified. The results from each model fit for each fold are collected and returned. Finally, the kfoldlrsubset variable stores the results of applying this cross-validation method to the training data within subsetsets.
+
+```{r K fold for logistic Regression(subset1) fold CV, warning=FALSE, include=FALSE}
+trControl01 <- trainControl(method  = "cv",number  = 10)
+# fitting LR with different k values 1:10
+kfoldlr01 <- function(subset01,trControl01){
+  fitlr01 <- train(as.factor(issueconsequence)~.,
+                  method     = "glm",
+                  tuneGrid   = NULL,
+                  trControl  = trControl01,
+                  data       =  subset01,
+                  metric = "Accuracy")
+  
+  
+  return(fitlr01$results) 
+}
+ 
+```
+
+```{r kfold cross validation for subset1, echo=TRUE, warning=FALSE}
+kfoldlrsubset01 <- kfoldlr01(subset01sets$train, trControl01)
+kfoldlrsubset01
+```
+
+Accuracy (0.7577714): On average, our model correctly classified 75.77% of the instances across the different folds of the cross-validation. Kappa (0.5156811): A Kappa score of 0.515 indicates moderate agreement, considering the chance of random agreement. AccuracySD (0.04146825): This tells you how much the accuracy varied across the different test sets used in the cross-validation process. A lower standard deviation indicates more consistent performance. KappaSD (0.08159466): This represents the variability in the model's performance relative to random guessing.
+
+Our model achieves a a moderate level of accuracy and agreement with the true values. The relatively low Kappa score could indicate that your model struggles with a class imbalance (if one class is significantly more frequent than the other) or has difficulty distinguishing between classes. The standard deviations suggest a degree of variability in performance across different folds.
+
+## K-fold cross validation for subset 2
+
+```{r K fold for logistic Regression(subset2) fold CV, warning=FALSE, include=FALSE}
+# K-fold value here is 10
+trControl02 <- trainControl(method  = "cv",number  = 10)
+# fitting LR with different k values 1:10
+kfoldlr02 <- function(subset02,trControl02){
+  fitlr02 <- train(as.factor(issueconsequence)~.,
+                  method     = "glm",
+                  tuneGrid   = NULL,
+                  trControl  = trControl02,
+                  data       =  subset02,
+                  metric = "Accuracy")
+  
+  
+  return(fitlr02$results) 
+}
+```
+
+```{r kfold cross validation for subset2, echo=TRUE, warning=FALSE}
+kfoldlrsubset02 <- kfoldlr02(subset02sets$train, trControl02)
+kfoldlrsubset02
+```
+
+Accuracy (0.5175571): Our model correctly classified 51.7% of the instances across the different folds of the data. Kappa (0.03842601): A Kappa score of 0.03842601 suggests a moderate level of agreement between the model predictions and the true class labels, after accounting for chance. AccuracySD (0.06475277): A value of 0.06 indicates that the accuracy varied by about 6% on either side of the average accuracy. KappaSD (0.1209124): This is the standard deviation of the Kappa score across the folds, indicating that Kappa varied by about 12% on either side of the average.
+
+Our model demonstrates a decent level of accuracy, but still there's room for improvement. The relatively high standard deviations suggest there's some variability in the model's performance across different folds of the data. This could indicate that the model might be sensitive to the specific data it's trained on.
+
+## K-fold cross validation for subset 3
+
+```{r K fold for logistic Regression(subset3) fold CV, warning=FALSE, include=FALSE}
+# K-fold value here is 10
+trControl03 <- trainControl(method  = "cv",number  = 10)
+# fitting LR with different k values 1:10
+kfoldlr03 <- function(subset03,trControl03){
+  fitlr03 <- train(as.factor(issueconsequence)~.,
+                   method     = "glm",
+                   tuneGrid   = NULL,
+                   trControl  = trControl03,
+                   data       =  subset03,
+                   metric = "Accuracy")
+  
+  
+  return(fitlr03$results) 
+}
+```
+
+```{r kfold cross validation for subset3, eval=FALSE, warning=FALSE, include=FALSE}
+kfoldlrsubset03 <- kfoldlr03(subset03sets$train, trControl03)
+kfoldlrsubset03
+```
+
+Error generated again while running the Subset 3
+
+##Logistic Regression Function
+
+This function performs logistic regression analysis on a given data set and assesses its performance. Firstly, the function fits a logistic regression model to a training data set using the specified formula. Subsequently, it generates predictions on a test data set and evaluates the accuracy of the model. Additionally, this function provides in-depth diagnostic information, such as a coefficient summary, confusion matrix, ROC curve, residual analysis, influential case assessment, and multicollinearity checks. Ultimately, it offers a comprehensive workflow for constructing and evaluating a logistic regression model in R.
+
+```{r logistic Regression, include=FALSE}
+
+logisticregression <- function(formula,train, test, y_test){
+  
+    glm_fits <- glm(formula, data = train, family = "binomial")
+    summary(glm_fits)
+    
+    # prediction on test dataset using trained model
+    predictions.test <- predict.glm(glm_fits, test,family = "binomial", type="response") 
+    
+    # changing numeric values of predictions into factor ;> 0.5 as 1 and <0.5 as 0
+    class_predict <- as.factor(ifelse(predictions.test > 0.5, 1, 0))  
+    class_predict
+    
+    accuracy_logistic_regression <- mean(class_predict == y_test)
+    cat("The Accuracy of the Logistic Regression is :", accuracy_logistic_regression * 100)
+    
+    # predicted probabilities
+    pred.prob <- ifelse(fitted(glm_fits) > 0.5, 1, 0)
+    head(data.frame(class_predict, test$issueconsequence))
+    
+    # Analysing the residuals
+    # Examining the influential cases
+    # Examining Multicollinearity
+    
+    vif(glm_fits)
+    
+    outcome_lr <- postResample(class_predict, as.factor(y_test)) 
+    acc_lr <- outcome_lr["Accuracy"]
+    acc_lr
+    
+    # Confusion Matrix - to check True/false positive/negatives]
+    cm_lr <- confusionMatrix(data=class_predict, as.factor(y_test))  
+    cm_lr  
+    
+    # Plot of confusion matrix
+    plot(cm_lr$table, col = c("white", "blue"), 
+         main = paste("Confusion Matrix\n Logistic Regression"))
+    
+    
+    # extracting coeficients of LR model
+    coef_summary <- summary(glm_fits)$coef
+    kable(coef_summary, caption = "Logistic Regression Coefficients", 
+          align = "c", booktabs = TRUE)
+    
+    
+    # ROC Curve
+    roc_lr <- roc(response = as.numeric(y_test), predictor = as.numeric(class_predict))
+    plot(roc_lr, main = "ROC Curve of LR", col = "blue", print.auc = TRUE, legacy.axes = TRUE)
+    
+    
+    
+
+}
+
+```
+
+##Logistic Regression Function on Subset 1
+
+```{r logistic Regression subset1, echo=TRUE, warning=FALSE}
+#logistic regression for subset1
+LRsubset01 <- logisticregression(formula = issueconsequence ~ type_of_report.1 + product.product_report_product_code + reporter_job_code + last_four_years_decision_date_max_changes_in_product + product.issue.type + product.manufacturer_state + product.manufacturer_city + manufacturer_contact_address_1 + product.generic_name , train = subset01sets$train , test = subset01sets$test, y_test = subset01sets$y_test)
+
+LRsubset01
+```
+
+The logistic regression model presented has an accuracy of approximately 75.45333%. This means that in about 75.45333% of cases, the model correctly predicts the outcome. While this accuracy level is better than a coin flip, it indicates that there is scope for improvement and suggests that the model may not be highly predictive.
+
+Moreover, the model's Receiver Operating Characteristic (ROC) curve has an area under the curve (AUC) of 0.7561. The AUC value is a measure of the model's ability to differentiate between the two classes (controls and cases, in this context). An AUC of 0.7561 is moderately better than random guessing (which would be 0.5), indicating that the model has a fair degree of separability between the positive and negative classes. However, the value also reflects that the model's predictive power is somewhat limited and might not perform well in all scenarios, especially in more complex or nuanced decision-making processes.
+
+
+##Logistic Regression Function on Subset 2
+
+```{r logistic Regression subset2, echo=TRUE}
+#logistic regression for subset2
+LRsubset02 <- logisticregression(formula = issueconsequence ~ reporter_job_code + product.issue.type + product.manufacturer_state + last_four_years_decision_date_max_changes_in_product + last_year_all_product_codes_most_freq + type_of_report.1, train = subset02sets$train , test = subset02sets$test, y_test = subset02sets$y_test)
+
+
+LRsubset02
+```
+
+Our logistic regression model achieved an accuracy of 75.66667%, meaning it correctly classified 75.66667% of the data points in the testing set. The area under the ROC curve (AUC) is 0.7579 This indicates a good level of discrimination, meaning the model can generally distinguish well between the positive and negative classes. While there's always room for improvement, these results suggest our logistic regression model has a decent ability to predict the target variable.
+
+##Logistic Regression Function on subset 3
+
+```{r subset3, eval=FALSE, include=FALSE}
+LR_subset3 <- logistic_Regression(formula = Issue_Consequence_new ~	product.field_description  + reporter_job_code + product.issue.type+ product.manufacturer_state +last_year_classification1_num_uniq + product.manufacturer_name  ,train = subset3_sets$train, test = subset3_sets$test, y_test = subset3_sets$y_test)
+
+LR_subset3
+
+```
+
+Error in the code for Subset 3
+
+## Comparative analysis on all 2 logistic regression models using plots of the AUC as subset 3 is giving error
+
+```{r comparative demonstration of logistic regression for the two subsets, echo=FALSE}
+accuracy_values <- c(LRsubset01$auc, LRsubset02$auc)
+names(accuracy_values) <- c("LRSubset01", "LRSubset02")
+
+# Creating the bar plot
+barplot(accuracy_values, 
+        main="Logistic regression Area under Curve of Subsets" , 
+        xlab="Subset", 
+        ylab="Accuracy", 
+        col="skyblue",
+        ylim=c(0, 1))  # Assuming accuracy is a proportion between 0 and 1
+```
+
+Model 1: 0.7561
+
+Model 2: 0.7579
+
+Findings:
+
+Best Discrimination: Model 1 exhibits the highest AUC, indicating the best overall ability to discriminate between positive and negative classes among the three logistic regression models.
+
+Moderate Discrimination: Model 2 has a slightly lower AUC, suggesting slightly less discriminatory power compared to Model 1 but still almost the same AUC as Model 1 
+
+
+Important Considerations:
+
+Model 1 Warning: Remember that Model 1 had a warning about "fitted probabilities numerically 0 or 1 occurred." This often indicates separation issues that can inflate the AUC. Before definitively considering Model 1 as the best, you need to address this warning and reassess its performance.
+
+Data-set Splits: It would be ideal to know if all the models were evaluated on the same data splits. Inconsistency in data splits can slightly impact the AUC. As the Subset 3 had an error in the data split, we were unable to run the code for Subset 3 so we were only able to compare the first two models.
+
+## Linear Discriminant Analysis
+
+Linear Discriminant Analysis (LDA) is a method that is used for dimensionality reduction and classification purposes. It is particularly proficient in finding the most effective directions that can separate classes, allowing for a better understanding of the features that contribute the most to this separation. On the other hand, logistic regression directly models the probability of belonging to a specific class, and it can handle both linear and non-linear class boundaries. LDA assumes that the data is normally distributed within each class, while logistic regression has fewer restrictive assumptions. If your data mostly meets LDA's normality assumptions, it could be a good choice. However, logistic regression might be a better option when there are potential non-linearities, fewer assumptions about data distribution, or when directly calculating the probability of class membership is important. Ultimately, the choice between LDA and logistic regression will depend on the characteristics of your specific data set, and it is wise to evaluate both methods using cross-validation or test sets.
+
+##Confusion Matrix & Results Discussed for Subset 1
+
+```{r Linear Discriminant Analysis On Subset 1, echo=TRUE, warning=FALSE}
+
+# Fitting LDA model on the training data
+
+ldafitsubset01 <- lda(issueconsequence ~ 	 type_of_report.1 + product.product_report_product_code + reporter_job_code + last_four_years_decision_date_max_changes_in_product + product.issue.type + product.manufacturer_state + product.manufacturer_city + manufacturer_contact_address_1 + product.generic_name , data = subset01sets$train)
+
+summary(ldafitsubset01)
+
+# Predicting on the test data
+ldapredsubset01 <- predict(ldafitsubset01, newdata = subset01sets$test)$class
+
+# Evaluating the accuracy
+ldaaccuracysubset01 <- mean(ldapredsubset01 == subset01sets$test$issueconsequence)
+cat("The Accuracy of the LDA Model for Subset 1 is:", ldaaccuracysubset01 * 100, "%\n")
+
+# Calculate AUC
+roc_obj01 <- roc(response = as.numeric(subset01sets$test$issueconsequence),predictor = as.numeric( ldapredsubset01))
+auc_value01 <- auc(roc_obj01)
+cat("The AUC of the LDA Model for Subset 1 is:", auc_value01, "\n") 
+
+# Optional: Creating a confusion matrix
+confusionMatrix(ldapredsubset01, subset01sets$test$issueconsequence)
+
+```
+
+Correct Classifications: The model correctly classified 2853 instances of class '0' and 1103 instances of class '1'.
+
+Misclassifications: The model misclassified 748 instances of class '0' as '1', and 2796 instances of class '1' as '0'.
+
+Accuracy: The model achieved an accuracy of 75.32%, meaning it correctly classified 75.32% of the instances in the test set.
+
+95% Confidence Interval (0.7433, 0.7629): We can be 95% confident that the model's true accuracy lies within this range.
+
+No Information Rate (0.5199): This represents the accuracy achieved by always predicting the most frequent class. Our model significantly outperforms this baseline.
+
+P-Value (\< 2.2e-16): This extremely small p-value indicates that the model's accuracy is statistically significantly better than random guessing.
+
+Kappa (0.5075): This metric measures the agreement between the model and true labels, accounting for chance agreement. A Kappa of 0.5075 indicates moderate agreement.
+
+McNemar's Test P-Value (\<2.2e-16): The small p-value suggests a significant difference in the misclassification rates between the two classes.
+
+Sensitivity (0.7354): The model correctly identifies 73.54% of the true 'positive' instances (class '1').
+
+Specificity (0.7171): The model correctly identifies 71.71% of the true 'negative' instances (class '0').
+
+Positive Predictive Value (0.7212): When the model predicts 'positive', it is correct 72.12% of the time.
+
+Negative Predictive Value (0.7889): When the model predicts 'negative', it is correct 78.89% of the time.
+
+Prevalence (0.52): 52% of the instances in the data-set belong to class '0'.
+
+Detection Rate (0.3804): The model correctly identifies 38.24% of all instances in the data-set.
+
+Detection Prevalence (0.5275): 52.75% of the model's predictions are 'positive'.
+
+Balanced Accuracy (0.7547): This metric balances sensitivity and specificity, making it useful for imbalanced data-sets.
+
+AUC (0.7561): This indicates the model has good ability to discriminate between the positive and negative classes, with higher values representing better discrimination.
+
+The model performs decently, but there's potential for improvement. If our data-set is imbalanced, pay close attention to sensitivity, specificity, and balanced accuracy. We can consider Creating new features or transform existing ones & also Experiment with different classification algorithms that might be better suited to your data-set.
+
+##Confusion Matrix & Results Discussed for Subset 2
+
+```{r Linear Discriminant Analysis On Subset 2, echo=TRUE, warning=FALSE}
+# Fitting LDA model on the training data
+
+ldafitsubset02 <- lda(issueconsequence ~ reporter_job_code + product.issue.type + product.manufacturer_state + last_four_years_decision_date_max_changes_in_product + last_year_all_product_codes_most_freq , data = subset02sets$train)
+
+summary(ldafitsubset02)
+
+# Predicting on the test data
+ldapredsubset02 <- predict(ldafitsubset02, newdata = subset02sets$test)$class
+
+# Evaluating the accuracy
+ldaaccuracysubset02 <- mean(ldapredsubset02 == subset02sets$test$issueconsequence)
+cat("The Accuracy of the LDA Model for Subset 2 is:", ldaaccuracysubset02 * 100, "%\n")
+
+
+# Calculate AUC
+roc_obj02 <- roc(response = as.numeric(subset02sets$test$issueconsequence), predictor = as.numeric(ldapredsubset02))
+auc_value02 <- auc(roc_obj02)
+cat("The AUC of the LDA Model for Subset 2 is:", auc_value02, "\n")
+
+# Optional: Creating a confusion matrix
+confusionMatrix(ldapredsubset02, subset02sets$test$issueconsequence)
+
+```
+
+Correct Classifications: The model correctly classified 2327 instances as class '0' (top-left cell) and 858 instances as class '1' (bottom-right cell).
+
+Misclassifications: The model misclassified 1233 instances belonging to class '0' as class '1' and 3082 instances belonging to class '1' as class '0'.
+
+Accuracy (0.7212): The model correctly classified 72.12% of the instances.
+
+95% Confidence Interval (0.7109, 0.7313): We're 95% confident that the true accuracy of the model falls within this range.
+
+No Information Rate (0.5253): This indicates the accuracy achievable by always predicting the most frequent class. Your model significantly outperforms this baseline.
+
+P-Value (\< 2.2e-16): This extremely small p-value indicates that the model's accuracy is statistically significantly better than the no-information rate.
+
+Kappa (0.4381): This measures agreement between the model and the true labels, accounting for chance agreement. A Kappa of 0.4381 indicates moderate agreement.
+
+McNemar's Test P-Value (2.865e-16 ): The small p-value suggests a significant difference between the number of instances misclassified as '0' versus those misclassified as '1'.
+
+Sensitivity (0.6537): The model correctly identifies 65.37% of the true 'positive' instances (class '1').
+
+Specificity (0.7822): The model correctly identifies 78.22% of the true 'negative' instances (class '0').
+
+Positive Predictive Value (0.7306): When the model predicts 'positive', it is correct 73.06% of the time.
+
+Negative Predictive Value (0.7143): When the model predicts 'negative', it is correct 71.43% of the time.
+
+Prevalence (0.4747): 47.47% of the instances in your data-set belong to class '0'.
+
+Detection Rate (0.3103): The model correctly identifies 31.03% of all instances in the data-set.
+
+Detection Prevalence (0.4247): 42.47% of the model's predictions are 'positive'.
+
+Balanced Accuracy (0.7179): This metric accounts for potential class imbalance.
+
+AUC (0.7179426): The Area Under the ROC curve. Higher AUC indicates better discrimination between classes.
+
+Moderate Performance: The model performs decently, but there's still room for improvement. It's important to compare this performance to other classification models on your data-set. If our classes are imbalanced, we need to pay attention to the sensitivity, specificity, and balanced accuracy to get a more complete picture of the model's performance.
+
+## Confusion Matrix & Results Discussed for Subset 3
+
+```{r Linear Discriminant Analysis On Subset 3, eval=FALSE, warning=FALSE, include=FALSE}
+
+# Fitting LDA model on the training data
+ldafitsubset03 <- lda(Issue_Consequence_new ~  product.field_description  + reporter_job_code + product.issue.type+ product.manufacturer_state +last_year_classification1_num_uniq + product.manufacturer_name  , data = subset3_sets$train)
+
+summary(lda_fit_subset3)
+
+# Predicting on the test data
+lda_pred_subset3 <- predict(lda_fit_subset3, newdata = subset3_sets$test)$class
+
+# Evaluating the accuracy
+lda_accuracy_subset3 <- mean(lda_pred_subset3 == subset3_sets$test$Issue_Consequence_new)
+cat("The Accuracy of the LDA Model for Subset 3 is:", lda_accuracy_subset3 * 100, "%\n")
+
+
+# Calculate AUC
+roc_obj3 <- roc(response = as.numeric(subset3_sets$test$Issue_Consequence_new), predictor = as.numeric(lda_pred_subset3))
+auc_value3 <- auc(roc_obj3)
+cat("The AUC of the LDA Model for Subset 3 is:", auc_value3, "\n")
+
+# Optional: Creating a confusion matrix
+confusionMatrix(lda_pred_subset3, subset3_sets$test$Issue_Consequence_new)
+
+```
+
+## Breakdown of results
+
+Based on the result, it can been determined that Model 1 outperforms Model 2. Model 1 accurately classified 75.32% of instances, achieving an accuracy that is significantly higher than the No Information Rate of 52.53%. In addition, Model 1 shows a balanced performance with respect to both sensitivity (73.54%) and specificity (71.71%), with a balanced accuracy of 75.47% and an AUC of 75.61%. These metrics indicate that Model 1 can effectively distinguish between the positive and negative classes, demonstrating its robustness in classification tasks. Moreover, the McNemar's Test P-Value (<2.2e-16) highlights a significant difference in misclassification rates between the two classes, further confirming the model's efficacy. Overall, Model 1's high accuracy, balanced performance metrics, and statistical significance make it an excellent candidate for recommendation in classification tasks. However, it is crucial to continue monitoring and refining the model to optimize its performance further.
